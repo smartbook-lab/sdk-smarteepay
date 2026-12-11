@@ -1,143 +1,302 @@
 # @smartbook/smarteepay
 
-Server-only payment creation, status reconciliation and permissioned receiving-wallet reporting. ESM with TypeScript declarations; Node.js 22+. No app secret belongs in browser or mobile code.
+Integrate **Pay with SmarteePay** through server-side payment requests, SmartARC checkout, authenticated status reconciliation, and permissioned receiving-wallet reports.
 
-## Install
+[Developer Console](https://developers-console.smartbook.social) · [Integration guide](docs/PRODUCTION.md) · [API contract](docs/openapi.json) · [Security](SECURITY.md) · [Source](https://github.com/smartbook-lab/sdk-smarteepay/tree/develop)
+
+## Requirements and installation
+
+- Node.js **22 or later**, with Fetch available.
+- A **SmarteePay application** created in the Developer Console, its app ID, and server app secret.
+- For live payments, an eligible receiving wallet approved by its owner through Smartbook.
+- Your own authenticated backend, durable order storage, and reconciliation process.
 
 ```sh
 npm install @smartbook/smarteepay
 ```
 
-For local source testing, run `npm pack` in this repository and install the generated tarball with npm. The package name and imports remain the same.
+The package uses ESM, includes TypeScript declarations, and has no runtime dependencies. All operations are server-only. Browser, React Native, Flutter, iOS, and Android clients call your backend; they never receive the SmarteePay app secret. Next.js route handlers and other backend runtimes must support Node.js 22+ and Node built-ins. CommonJS consumers must use dynamic `import()`.
 
-## Create and reconcile a payment
-
-```js
-import {SmarteePay, SmartbookError} from '@smartbook/smarteepay';
-const client = new SmarteePay({
-  baseUrl: 'https://developers.smartbook.social',
-  appId: process.env.SMARTBOOK_APP_ID,
-  secret: process.env.SMARTBOOK_APP_SECRET,
-  mode: 'sandbox'
-});
-const payment = await client.createPayment(
-  {amount: order.amountMinor, currency: order.currency},
-  {idempotencyKey: order.persistedPaymentKey}
-);
-const confirmed = await client.getPayment(payment.payment_id);
-```
-
-Persist the order's price, currency and key before making the request. Resolve them on your backend after checking order ownership. Never use a price, receiving wallet or idempotency key supplied by an unauthenticated browser as the authoritative order. A live SmartARC requires customer approval in Smartbook; creating the request does not debit anyone.
-
-## API reference
-
-### new SmarteePay(options)
-
-Required: `baseUrl`, `appId`, `secret`. Optional: `mode` (sandbox), `allowInsecureLocalhost` (false), `timeoutMs` (10000), `maxRetries` (2), `retryDelayMs` (200), `fetch`. Set `mode: 'live'` explicitly for live credentials. The SDK rejects cross-mode credentials and payment IDs before making a request.
-
-### createPayment({amount,currency}, {idempotencyKey,signal}?)
-
-`amount` is an integer from 1 to 100000000 in minor units. Live currency is LKR; sandbox supports LKR, USD and JPY. `idempotencyKey` is mandatory, 8–128 ASCII letters/digits/underscore/hyphen. Retries preserve that exact key and payload. Returns a Payment with ID, app ID, mode, amount, currency, status, mock flag, expiry and timestamps. Pending checkout includes SmartARC display fields. For live payments, the payer scans in Smartbook → left drawer → SmarteePay. For sandbox payments, a project developer scans in Smartbook → Settings → Developer → Sandbox Pay; only mock funds are used.
-
-### getPayment(paymentId, {signal}?)
-
-Reads authenticated state from `GET /v1/payments/:id`. States are pending, processing, succeeded, failed, cancelled and expired. Treat processing/timeouts as uncertain. Query the same payment ID; never start another order key merely because a response was lost. Fulfill only after your backend observes succeeded. Status reconciliation can recover a wallet transfer whose reply was lost after commit.
-
-### getBalance({currency,signal}?)
-
-Reads `GET /v1/wallet/balance`, default currency LKR. Requires app scope wallet:balance and a matching explicit wallet-owner grant. Returns wallet ID, currency, status, freeze state, mode/mock and `balances_minor: {available,pending,pending_withdrawal}`. It does not return Smartcoin balances.
-
-### getTransactions({source,limit,cursor,signal}?)
-
-Reads `GET /v1/wallet/transactions`. Source is smarteepay (default) or all. SmarteePay history is channel-tagged activity across the approved wallet; all also includes unrelated/untagged history and requires wallet:transactions:all plus wallet:transactions. Limit 1–100, default 25. Cursor is the prior page's next_cursor; null means no more results. Returned fields include transaction_id, type/status, amount_minor, currency, reference, source, app_id and created_at. Response fields omit private metadata.
-
-```js
-const balance = await client.getBalance({currency:'LKR'});
-let cursor;
-do {
-  const page = await client.getTransactions({source:'smarteepay',limit:50,cursor});
-  await saveTransactionsById(page.transactions);
-  cursor = page.next_cursor || undefined;
-} while (cursor);
-```
-
-## Permissions and mode isolation
-
-Create/read payment scopes are separate from wallet reporting scopes. A developer cannot read a different person's wallet merely by entering its ID. The target user approves the app and reporting permissions through SmartARC; the server resolves the wallet. Sandbox reporting is app-isolated and cannot read live balances or history. Sandbox outcomes can be simulated in the developer console or approved using Settings → Developer → Sandbox Pay. Both paths are rejected for live payments.
-
-## Money and fulfillment
-
-LKR/USD have two decimal minor units; JPY has zero. The SDK/API never uses floating-point money inputs or converts currencies. Do not derive fulfillment from a deep-link return, frontend state, QR scan, pending status or an unauthenticated webhook. Live refunds and new developer checkout webhooks are not currently exposed; use authenticated polling and your own bounded reconciliation worker.
-
-## Security model
-
-`mode` defaults to `sandbox`; live IDs/secrets require explicit `mode: 'live'`. Credentials and returned mode must match. HTTPS is mandatory. Only sandbox localhost HTTP can be enabled explicitly with `allowInsecureLocalhost: true`. URL credentials, fragments and API base-path ambiguity are rejected. Redirect following is disabled for credential-bearing API calls.
-
-Server secrets are stored in private class fields. SDK errors do not retain raw request bodies or lower-level transport errors. Responses are bounded to 256 KiB and parsed/validated before use. Do not log your own options, authorization headers, tokens, PKCE verifiers, authorization codes or SmartARC proofs. Keep credentials in a server secret manager and rotate them after exposure.
-
-The transport defaults to a 10-second timeout per attempt and two retries for safe reads/idempotent requests. `maxRetries` is bounded 0–5; `timeoutMs` is bounded 1–120000. Retry delays are bounded to two seconds. A longer server Retry-After is returned as retryAfterMs without an early automatic retry. A caller AbortSignal cancels both requests and retry waits. These are request bounds, not a promise about settlement timing.
-
-## Errors
-
-`SmartbookError` exposes `code`, `status`, `retryable` and optional `requestId`. Configuration/argument errors occur before any network request. `STATE_MISMATCH`, `MODE_MISMATCH`, `INVALID_RESPONSE`, `NETWORK_ERROR`, `TIMEOUT` and `ABORTED` are SDK codes. API failures retain the backend's code and HTTP status. Do not retry 400/401/403/409 by changing the idempotency key.
-
-## Local verification and packaging
-
-```sh
-npm ci
-npm test
-npm run build
-npm pack --dry-run
-npm pack
-```
-
-The package allowlists `dist`, README, LICENSE, SECURITY, CHANGELOG and docs. It has no runtime dependencies. Version 0.1.1 adds a minified distribution to the initial SDK release. There has been no independent security audit. See SECURITY.md and docs/PRODUCTION.md for the release boundary.
-
-## Pricing
-
-SmarteePay charges 3% of each transaction, deducted from the recipient. Payment fields include `fee_bps:300`, `fee_minor` and `recipient_minor`. Fee rounding is half up to a currency minor unit. The customer pays the original amount. Sandbox uses the same calculation. Received wallet-history credits reflect the net recipient amount.
+## Payment lifecycle
 
 ```mermaid
 sequenceDiagram
-  participant A0 as Your app
-  participant A1 as Your backend
-  participant A2 as SmarteePay
-  participant A3 as Customer
-  A0->>A1: Checkout authorized order
-  A1->>A2: Create with stable order key
-  A2->>A0: Display checkout SmartARC
-  A3->>A2: Review and approve in Smartbook
-  A1->>A2: Read authenticated status
-  A2->>A1: Succeeded with fee and net amounts
-  A1->>A0: Fulfill the order once
+  participant Customer
+  participant App as Your application
+  participant Backend as Your backend
+  participant Pay as SmarteePay
+  App->>Backend: Check out an authenticated order
+  Backend->>Backend: Load price and persist logical payment key
+  Backend->>Pay: Create payment with idempotency key
+  Pay-->>Backend: Payment ID, SmartARC, fee and net amounts
+  Backend-->>App: Display SmartARC checkout
+  Customer->>Pay: Scan and approve in Smartbook
+  Backend->>Pay: Read authenticated payment status
+  Pay-->>Backend: Current status and payment details
+  Backend->>Backend: Match the order and fulfill once on success
+  Backend-->>App: Return your order status
 ```
 
-## Minified distribution
+Creating a payment request does not debit the payer. Live payment approval happens in Smartbook. A browser return, successful QR scan, or displayed confirmation is not proof of settlement; your backend must obtain authenticated `succeeded` status.
 
-Published JavaScript is bundled and minified. Source maps and raw `src/` files are excluded from the npm package; TypeScript declarations and public API names are preserved. Source remains readable in this repository for review. Minification reduces package size and casual readability; it does not encrypt the SDK or protect app secrets. Keep secrets on your backend.
+## Configure your backend
 
-## Publish a new minified version
+Use a secret manager or server environment variables. Replace every placeholder in this `.env` template with the corresponding SmarteePay application value.
 
-Maintainers can publish from a clean Git checkout with Node.js 22+, npm, a configured Git author and npm publish permission for `@smartbook`. Commit SDK source and documentation changes first. Sign in interactively so npm can require a passkey/security key:
-
-```sh
-npm login --auth-type=web --registry=https://registry.npmjs.org/
-./publish.sh --dry-run  # build/test/package current version; no version/Git/registry writes
-./publish.sh            # publish the next patch version
-# Or select one increment or an explicit stable version:
-./publish.sh minor
-./publish.sh major
-./publish.sh 1.0.0
+```dotenv
+SMARTBOOK_MODE=sandbox
+SMARTBOOK_API_BASE_URL=https://developers.smartbook.social
+SMARTEEPAY_APP_ID=replace_with_sandbox_smarteepay_app_id
+SMARTEEPAY_APP_SECRET=replace_with_sandbox_smarteepay_app_secret
 ```
 
-Each real invocation publishes one version; the commands above are alternatives. The script installs locked build dependencies, increments package.json and package-lock.json, checks the version against npm, then builds/minifies and runs the source/dist tests and package-content checks. It publishes only the verified tarball. Source maps, raw source and the publisher script are excluded from the package. Build tooling is not a runtime dependency.
+The SDK does not load `.env` files. Keep real `.env` files out of Git, client bundles, container layers, and logs. Do not use client-exposed variable prefixes such as `NEXT_PUBLIC_`, `VITE_`, or `EXPO_PUBLIC_` for credentials.
 
-After validation it creates a local release commit and annotated `vX.Y.Z` tag, then calls npm publish with public access and the latest tag. npm may open a browser or request security-key approval. The script does not disable 2FA, embed tokens, change repository visibility, or push GitHub commits/tags. After reviewing a successful release, push its commit and tag yourself using the commands printed by the script.
+```js
+import { SmarteePay, SmartbookError } from '@smartbook/smarteepay';
 
-Validation failures before the release commit restore both version files. If npm publish fails after the commit, the prepared version and tag are kept. Check the npm package/version first; if the request was accepted and is processing, wait instead of publishing again. If the version was not accepted, correct authentication and retry that same prepared version:
+function required(name) {
+  const value = process.env[name];
+  if (!value) throw new Error(`Missing server configuration: ${name}`);
+  return value;
+}
 
-```sh
-./publish.sh --current
+const mode = required('SMARTBOOK_MODE');
+if (!['sandbox', 'live'].includes(mode)) throw new Error('Invalid SMARTBOOK_MODE');
+
+const pay = new SmarteePay({
+  baseUrl: required('SMARTBOOK_API_BASE_URL'),
+  appId: required('SMARTEEPAY_APP_ID'),
+  secret: required('SMARTEEPAY_APP_SECRET'),
+  mode,
+  timeoutMs: 10000,
+  maxRetries: 2,
+});
 ```
 
-Do not run the default patch command to retry an interrupted publish: it intentionally creates the next version. A published version cannot be overwritten. `--dry-run` allows local edits and always checks the current version; real publication requires a clean checkout. Run `npm run test:publish` to verify the workflow with mocked npm writes; it never publishes real packages.
+Use trusted server configuration for the API origin because it receives your app credentials. `baseUrl` accepts an origin without `/v1`, another path, query, credentials, or fragment. Do not accept it from request parameters or headers.
+
+## Create a checkout
+
+The following example continues the configuration above. `orders` is your application-owned durable storage adapter, not an SDK export. Authorize access to the order and persist an idempotency key for each logical payment attempt before contacting SmarteePay. Use an atomic get-or-create operation so concurrent requests select the same key.
+
+```js
+async function createCheckout(userId, orderId) {
+  const order = await orders.getAuthorized(userId, orderId);
+  const attempt = await orders.getOrCreatePaymentAttempt(order.id);
+
+  const payment = await pay.createPayment(
+    { amount: order.amountMinor, currency: order.currency },
+    { idempotencyKey: attempt.idempotencyKey },
+  );
+  await orders.attachPayment(attempt.id, {
+    paymentId: payment.payment_id,
+    appId: payment.app_id,
+    mode: payment.mode,
+    amountMinor: payment.amount,
+    currency: payment.currency,
+    feeBps: payment.fee_bps,
+    feeMinor: payment.fee_minor,
+    recipientMinor: payment.recipient_minor,
+    expiresAt: payment.expires_at,
+  });
+  return {
+    paymentId: payment.payment_id,
+    smartArcImage: payment.qr_data_url,
+    status: payment.status,
+    expiresAt: payment.expires_at,
+  };
+}
+```
+
+Resolve price, currency, app credentials, and the logical order on your backend. Do not accept client-supplied amounts or receiving-wallet IDs as authoritative. The receiving wallet is resolved from the approved application configuration. Protect checkout routes with authentication, authorization, CSRF controls where cookies are used, rate limits, and appropriate request-size limits.
+
+Display the returned `qr_data_url` as an image and show expiry and status. Do not reinterpret SmartARC contents or treat the image as an authorization credential for your own API. For live checkout, the payer opens **Smartbook → left drawer → SmarteePay**, scans the SmartARC, reviews the payment, and approves.
+
+## Reconcile and fulfill once
+
+```js
+async function reconcileOrder(orderId) {
+  const attempt = await orders.getPaymentAttempt(orderId);
+  const payment = await pay.getPayment(attempt.paymentId);
+
+  if (payment.payment_id !== attempt.paymentId ||
+      payment.app_id !== attempt.appId ||
+      payment.mode !== attempt.mode ||
+      payment.amount !== attempt.amountMinor ||
+      payment.currency !== attempt.currency) {
+    throw new Error('Payment does not match the stored order');
+  }
+  if (payment.status === 'succeeded') {
+    // Atomically record success and enqueue fulfillment with a unique order/payment key.
+    await orders.recordPaidAndEnqueueFulfillmentOnce(orderId, payment);
+  }
+  return payment.status;
+}
+```
+
+`recordPaidAndEnqueueFulfillmentOnce` represents a database transaction with uniqueness constraints and a durable outbox or equivalent. It must be safe when multiple workers observe the same success. Make fulfillment retries idempotent in your own system.
+
+| Status | Meaning for your application |
+| --- | --- |
+| `pending` | Awaiting approval; do not fulfill. |
+| `processing` | Settlement unresolved; keep reconciling the same payment. |
+| `succeeded` | Match the stored order, then record and fulfill once. |
+| `failed`, `cancelled`, `expired` | Do not fulfill. Reconcile the stored attempt before allowing a new logical attempt. |
+
+Persist the payment ID and retry the same logical request after an uncertain create response. Never generate a new key merely because a request timed out. Poll with backoff, jitter, and an application deadline; avoid tight loops. A backend reconciliation worker should continue resolving outstanding orders after a user closes checkout. Live refunds and developer checkout webhooks are not exposed by this SDK; do not invent an unsigned webhook-based fulfillment path.
+
+## Fees and amounts
+
+**Fees are subject to change. Do not hardcode a percentage or net settlement amount.** Consult the current commercial terms in the Developer Console and use the authenticated payment response for transaction reconciliation.
+
+| Field | Meaning |
+| --- | --- |
+| `amount` | Gross payer amount in integer currency minor units. |
+| `fee_bps` | Fee rate applied to this payment, in basis points. |
+| `fee_minor` | Applied fee in integer currency minor units. |
+| `recipient_minor` | Net recipient amount after the applied fee. |
+
+Under the current recipient-deduction model, `recipient_minor = amount - fee_minor`. The SDK checks fee consistency using the response's `fee_bps`, including half-up rounding to the currency minor unit. A payment's returned values describe that payment; do not recalculate historical transactions using a newly advertised rate or assume future requests use the same rate. Save all returned amounts with your order. Your application must not send a fee rate to override service pricing.
+
+Amounts are integers from 1 to 100000000 minor units. Live payments currently support LKR; sandbox supports LKR, USD, and JPY. LKR and USD have two decimal minor units; JPY has zero. For example, LKR 1000 minor units represents LKR 10.00. No currency conversion is performed. Never compute financial amounts using binary floating-point inputs from a browser.
+
+## Wallet approval and reporting permissions
+
+The developer account and receiving-wallet owner may be different people. The wallet owner reviews the target app and requested permissions through SmartARC in Smartbook. The backend resolves the approved wallet; entering another user's wallet ID does not grant access.
+
+| Scope | Capability |
+| --- | --- |
+| `payments:create` | Create payment requests for the app. |
+| `payments:read` | Read the app's payment status. |
+| `wallet:balance` | Read approved receiving-wallet balances. |
+| `wallet:transactions` | Read SmarteePay-tagged activity for that wallet. |
+| `wallet:transactions:all` | Together with `wallet:transactions`, read all wallet activity, including activity outside your app. |
+
+Request the minimum scopes required. Reporting requires both application permissions and the matching wallet-owner grant. Payment receipt and reporting permissions do not authorize debiting the receiving wallet. Sign in with Smartbook uses a separate auth application and credentials.
+
+```js
+const balance = await pay.getBalance({ currency: 'LKR' });
+// balance.balances_minor: available, pending, pending_withdrawal
+
+let cursor;
+do {
+  const page = await pay.getTransactions({
+    source: 'smarteepay', limit: 50, cursor,
+  });
+  await reports.upsertByTransactionId(page.transactions);
+  cursor = page.next_cursor ?? undefined;
+} while (cursor);
+```
+
+`reports` is your storage adapter. Deduplicate by `transaction_id`, persist the selected filter with any resume cursor, and apply an application deadline/cancellation policy to long exports. A `next_cursor` of `null` means the end of pagination.
+
+`source: 'smarteepay'` includes SmarteePay-tagged activity across the approved receiving wallet, potentially including other apps. It is not an app-only order ledger. `source: 'all'` also includes unrelated or untagged wallet activity and requires explicit broader consent. Store financial reports securely and enforce authorization in your own report UI.
+
+## Sandbox and live isolation
+
+```mermaid
+flowchart LR
+  Test["Your development application"] --> Sandbox["Sandbox app credentials"]
+  Sandbox --> Mock["App-isolated mock wallets"]
+  Production["Your production application"] --> Live["Live app credentials"]
+  Live --> Wallet["Owner-approved live receiving wallet"]
+```
+
+Sandbox is your development integration mode, independent of the Smartbook platform's deployment environment. Mock funds are not redeemable and cannot affect live balances. Sandbox credentials, payment IDs, wallet reports, and simulations are isolated from live payments.
+
+For sandbox checkout, a project developer uses **Smartbook → Settings → Developer → Sandbox Pay** to scan and approve the sandbox SmartARC, or uses the console's available simulation tools. Those development actions cannot approve live payments.
+
+Use separate sandbox/live applications and secret-manager entries. Live mode must be explicitly selected. Local sandbox HTTP is allowed only for loopback hosts when `allowInsecureLocalhost: true`; live requests always require HTTPS. Before launch, verify successful, declined, cancelled, expired, duplicate, and uncertain outcomes, insufficient wallet consent, credential rotation, and concurrent fulfillment.
+
+## API reference
+
+### `new SmarteePay(options)`
+
+| Option | Requirement / default |
+| --- | --- |
+| `baseUrl` | Required trusted HTTPS API origin. |
+| `appId`, `secret` | Required server credentials matching `mode`. |
+| `mode` | `sandbox` by default; select `live` explicitly. |
+| `allowInsecureLocalhost` | `false`; HTTP loopback is available only in sandbox. |
+| `timeoutMs` | `10000` per attempt; integer from 1 to 120000. |
+| `maxRetries` | `2`; integer from 0 to 5. |
+| `retryDelayMs` | `200`; integer from 0 to 2000, with bounded backoff and jitter. |
+| `fetch` | Optional trusted Fetch-compatible implementation. |
+
+### `createPayment({ amount, currency }, { idempotencyKey, signal })`
+
+Calls `POST /v1/payments`. Both arguments are required. `amount` must be a positive integer within the supported range. `idempotencyKey` is mandatory: 8–128 ASCII letters, digits, underscores, or hyphens. Persist a stable key per logical attempt; retries preserve the exact key and payload. Reusing a key with conflicting parameters requires reconciliation, not automatic key replacement.
+
+Returns a `Payment`: identifiers, `mode`, `mock`, amount/currency, fee and recipient fields, status, and expiry. Checkout responses can include `qr_data_url`, `app_url`, and `display_code`. Use only the documented fields needed by your UI.
+
+### `getPayment(paymentId, { signal }?)`
+
+Calls `GET /v1/payments/:id`. The ID must match the client's mode. Returns authenticated payment state. Check the stored order's payment ID, app ID, mode, amount, and currency before fulfillment.
+
+### `getBalance({ currency, signal }?)`
+
+Calls `GET /v1/wallet/balance`. Currency defaults to LKR and must be supported by the integration mode. Requires `wallet:balance` and wallet-owner approval. Returns wallet ID, currency, status, freeze flag, `mode`, `mock`, and `balances_minor: { available, pending, pending_withdrawal }`. It does not return Smartcoin balances.
+
+### `getTransactions({ source, limit, cursor, signal }?)`
+
+Calls `GET /v1/wallet/transactions`. `source` is `smarteepay` by default or `all`; `limit` defaults to 25 and accepts integers from 1 to 100. Supply the previous page's `next_cursor` as `cursor`; omit it on the first call. Returns `{ mode, mock, source, wallet_id, transactions, next_cursor }`. Transactions include identifiers, integer minor-unit amounts, currency, status/type, reference, source, app ID, description, and creation time.
+
+## Errors and safe recovery
+
+```js
+try {
+  const payment = await pay.getPayment(savedPaymentId);
+  // Match and reconcile using your stored order.
+} catch (error) {
+  if (!(error instanceof SmartbookError)) throw error;
+  logger.warn('SmarteePay request failed', {
+    code: error.code, status: error.status, requestId: error.requestId,
+  });
+  // Keep the existing attempt and schedule reconciliation according to policy.
+}
+```
+
+`savedPaymentId` and `logger` belong to your application. Never log app secrets, authorization headers, full SmartARC payloads, or unnecessary wallet/customer data.
+
+| Outcome | Recovery |
+| --- | --- |
+| `INVALID_CONFIGURATION`, `INVALID_ARGUMENT`, `SERVER_ONLY` | Fix configuration, runtime, amount, currency, or key. |
+| `MODE_MISMATCH`, `INVALID_RESPONSE` | Stop processing the response and investigate; do not fulfill. |
+| HTTP 401 / 403 | Check credentials, scope, and owner consent. |
+| HTTP 404 | Verify the stored ID and application/mode scope. |
+| HTTP 409 | Resolve the original key/parameters or wallet configuration conflict. |
+| `NETWORK_ERROR`, `TIMEOUT`, transient 5xx | Preserve the original attempt; retry safely or reconcile its payment ID. |
+| HTTP 429 | Respect retry guidance and apply backoff. |
+| `ABORTED` | Stop waiting; cancellation does not prove the payment failed. |
+
+`SmartbookError` exposes `code`, `status`, `retryable`, optional `requestId`, and optional `retryAfterMs`. The transport retries network failures and 408, 429, 500, 502, 503, and 504 responses up to the configured limit. Reads are safe to retry; payment creation relies on its persisted idempotency key. Validation and ordinary permission/conflict failures are not automatically retried.
+
+Timeouts apply per attempt, not to the entire order lifecycle. Retry waits are capped at two seconds; a longer server `Retry-After` is surfaced as `retryAfterMs`. Use a caller `AbortSignal` and an application-level deadline to bound total work. Disabling retries does not make uncertain settlement safe to abandon.
+
+## Security and operational readiness
+
+The transport enforces HTTPS, rejects redirects, omits browser credentials, and bounds API responses to 256 KiB. It validates mode, payment fields, amounts, and fee arithmetic. Server secrets are held in private fields, and SDK errors omit raw request bodies and underlying network details. Browser detection is a guardrail; keep credentials out of every client bundle regardless of runtime detection.
+
+Before production, use trusted API origins, rotate exposed credentials, restrict access to reports, test backup/reconciliation procedures, monitor sanitized request IDs, and configure durable exactly-once order recording with retry-safe fulfillment. Read [SECURITY.md](SECURITY.md) for disclosure and release boundaries. These controls and automated tests do not constitute an independent security audit.
+
+## Samples and further documentation
+
+Each repository includes a clone-to-run `docs/SETUP.md` and a `.env` configuration reference. Native apps use a separate SDK-backed server.
+
+| Platform | Sample repository |
+| --- | --- |
+| HTML / JavaScript | [html-javascript-sample](https://github.com/smartbook-lab/html-javascript-sample/tree/develop) |
+| React | [react-sample](https://github.com/smartbook-lab/react-sample/tree/develop) |
+| Next.js | [next-sample](https://github.com/smartbook-lab/next-sample/tree/develop) |
+| React Native | [react-native-sample](https://github.com/smartbook-lab/react-native-sample/tree/develop) |
+| Flutter | [flutter-sample](https://github.com/smartbook-lab/flutter-sample/tree/develop) |
+| Nuxt | [nuxt-sample](https://github.com/smartbook-lab/nuxt-sample/tree/develop) |
+| iOS native | [ios-native-sample](https://github.com/smartbook-lab/ios-native-sample/tree/develop) |
+| Android native | [android-native-sample](https://github.com/smartbook-lab/android-native-sample/tree/develop) |
+
+See the [production integration guide](docs/PRODUCTION.md), [API contract](docs/openapi.json), and separate [`@smartbook/auth`](https://github.com/smartbook-lab/sdk-auth/tree/develop) package.
+
+## Distribution and license
+
+The npm package contains bundled, minified JavaScript and TypeScript declarations. Minification reduces size; credentials must remain on your backend. Source and package are licensed under [MIT](LICENSE).

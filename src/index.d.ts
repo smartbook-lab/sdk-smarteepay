@@ -23,7 +23,8 @@ export interface Payment {
   app_id: string;
   mode: IntegrationMode;
   amount: number;
-  fee_bps: 300;
+  /** Applied rate for this payment in basis points; not a fixed pricing promise. */
+  fee_bps: number;
   fee_minor: number;
   recipient_minor: number;
   currency: string;

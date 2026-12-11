@@ -157,9 +157,16 @@ function validatePayment(data, mode, appId, input) {
     throw new SmartbookError('Invalid payment response', {
       code: 'INVALID_RESPONSE',
     });
-  const fee = Math.floor((data.amount * 300 + 5000) / 10000);
   if (
-    data.fee_bps !== 300 ||
+    !Number.isSafeInteger(data.fee_bps) ||
+    data.fee_bps < 0 ||
+    data.fee_bps > 10000
+  )
+    throw new SmartbookError('Invalid payment fee response', {
+      code: 'INVALID_RESPONSE',
+    });
+  const fee = Math.floor((data.amount * data.fee_bps + 5000) / 10000);
+  if (
     data.fee_minor !== fee ||
     data.recipient_minor !== data.amount - fee
   )

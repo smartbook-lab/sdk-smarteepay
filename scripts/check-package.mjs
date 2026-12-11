@@ -10,6 +10,8 @@ const pack = Array.isArray(manifest) ? manifest[0] : Object.values(manifest)[0];
 assert.ok(Array.isArray(pack?.files), "Invalid npm package manifest");
 const files = pack.files.map(file => file.path);
 assert.ok(files.includes('dist/index.d.ts'));
+assert.ok(files.includes('README.md'), 'The SDK user README must ship');
+assert.ok(!files.some(path => /(^|\/)README_INTERNAL\.md$/i.test(path)), 'Internal maintainer documentation must not ship');
 assert.ok(!files.some(path => /(^|\/)(src|test|scripts|node_modules)\//.test(path) || path.endsWith('.map') || path.endsWith('.tgz') || path === 'publish.sh'), 'Raw sources, maps and development files must not ship');
 const config = JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'));
 assert.equal(Object.keys(config.dependencies || {}).length, 0, 'Build tools must not become runtime dependencies');

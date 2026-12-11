@@ -57,22 +57,22 @@ Secret rotation immediately invalidates the previous secret and increments the a
 
 ## Pricing and transaction fees
 
-Free sign-in; a 3% recipient-paid SmarteePay fee.
+Sign-in and payment pricing are documented in the Developer Console. Payment fees are subject to change.
 
 ```mermaid
 flowchart LR
   A0["Payer pays 100%"]
-  A1["3% SmarteePay fee"]
-  A2["Recipient receives 97%"]
+  A1["Applied SmarteePay fee"]
+  A2["Recipient receives net amount"]
   A0 --> A1
   A1 --> A2
 ```
 
 Sign in with Smartbook is free. Avatar is always shared; the user decides whether to share requested name, email and verified status. A developer account is required to create projects/apps and access the full console documentation and API playground.
 
-Pay with SmarteePay costs 3% of each transaction, deducted from the recipient. There is no extra amount added to the payer total by this fee. The API returns gross amount, fee_minor and recipient_minor so your order and settlement reports can reconcile explicitly.
+SmarteePay fees are subject to change under the applicable commercial terms. The current model deducts the applied fee from the recipient amount. Use each authenticated payment response's amount, fee_bps, fee_minor and recipient_minor to reconcile the gross payer amount, applied fee and net settlement. Do not hardcode a percentage or apply a new advertised rate to historical payments.
 
-Calculate money in integer minor units. The fee is floor((amount × 300 + 5000) / 10000), rounded half up; net recipient amount is amount minus that fee. Examples: LKR 10000 minor units gives a fee of 300 and recipient amount of 9700. Sandbox uses the same math without real money movement.
+Calculate money in integer minor units. The response records the rate in basis points and the rounded applied fee in fee_minor; recipient_minor = amount - fee_minor. Reconcile using these returned values. Sandbox uses mock funds and does not imply a fixed rate for future live transactions.
 
 ## SmartARC and mandatory 2FA
 
@@ -205,7 +205,7 @@ Create payments only on your backend, after authenticating the customer and load
 
 Persist one idempotency key for each logical order before calling createPayment. A retry with the same key and same amount, currency and receiving wallet returns the same payment. Reusing the key with a different payment returns 409. The key is scoped to the app and integration mode.
 
-SmarteePay costs 3% of the transaction amount, deducted from the recipient. The API returns fee_bps=300, fee_minor and recipient_minor. The fee is rounded to the nearest currency minor unit, half up; recipient_minor = amount - fee_minor. For LKR 1000 minor units, the payer pays LKR 10.00, the fee is LKR 0.30 and the recipient receives LKR 9.70. Sandbox outcomes use the same fee calculation.
+Payment fees are subject to change. The API returns the applied fee_bps, fee_minor and recipient_minor for each payment. Under the current recipient-deduction model, fees are rounded half up to a currency minor unit and recipient_minor = amount - fee_minor. Store these authenticated values with the order instead of assuming a fixed rate. Sandbox results use mock funds.
 
 A live request returns a SmartARC and expires after five minutes. The customer scans it in Smartbook, reviews the app, live mode, receiving account and amount, then approves. The payment is bound to that payer before settlement. App credentials alone cannot debit a customer wallet.
 

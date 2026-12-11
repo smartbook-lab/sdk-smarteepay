@@ -241,3 +241,41 @@ test('long Retry-After is surfaced without retrying too early and mode is immuta
   );
   assert.equal(calls, 1);
 });
+
+test('payment fees use the authenticated response rate and half-up minor-unit rounding', async () => {
+  for (const [amount, feeBps] of [[1000, 0], [1000, 125], [1, 5000], [100000000, 10000]]) {
+    const fee = Math.floor((amount * feeBps + 5000) / 10000);
+    const client = new SmarteePay({
+      ...options,
+      fetch: async () => json({
+        payment_id: paymentId, app_id: appId, mode: 'sandbox',
+        amount, currency: 'LKR', fee_bps: feeBps, fee_minor: fee,
+        recipient_minor: amount - fee, mock: true, status: 'pending',
+        expires_at: new Date(Date.now() + 60000).toISOString(),
+      }),
+    });
+    const payment = await client.createPayment(
+      { amount, currency: 'LKR' }, { idempotencyKey: 'order-fee-test' }
+    );
+    assert.equal(payment.fee_bps, feeBps);
+    assert.equal((await client.getPayment(paymentId)).recipient_minor, amount - fee);
+  }
+});
+
+test('invalid fee rates and inconsistent settlement amounts are rejected', async () => {
+  const valid = {
+    payment_id: paymentId, app_id: appId, mode: 'sandbox',
+    amount: 1000, currency: 'LKR', fee_bps: 125, fee_minor: 13,
+    recipient_minor: 987, mock: true, status: 'pending',
+    expires_at: new Date(Date.now() + 60000).toISOString(),
+  };
+  const invalid = [
+    ...[-1, 10001, 1.5, '125', null, undefined, Number.MAX_SAFE_INTEGER].map(fee_bps => ({ fee_bps })),
+    { fee_minor: 12 }, { fee_minor: '13' }, { recipient_minor: 988 },
+    { recipient_minor: -1 },
+  ];
+  for (const change of invalid) {
+    const client = new SmarteePay({ ...options, fetch: async () => json({ ...valid, ...change }) });
+    await assert.rejects(client.getPayment(paymentId), error => error.code === 'INVALID_RESPONSE');
+  }
+});
