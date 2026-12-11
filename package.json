@@ -1,6 +1,6 @@
 {
   "name": "@smartbook/smarteepay",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Server-only SmarteePay SDK with isolated sandbox/live payments",
   "type": "module",
   "license": "MIT",
