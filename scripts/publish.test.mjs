@@ -29,7 +29,11 @@ else if(args[0]==='version'){
  fs.writeFileSync('package.json',JSON.stringify(pkg));
  const lock=JSON.parse(fs.readFileSync('package-lock.json','utf8'));lock.version=pkg.version;lock.packages[''].version=pkg.version;fs.writeFileSync('package-lock.json',JSON.stringify(lock));
 }
-else if(args[0]==='view')console.log(JSON.stringify({version:process.env.MOCK_LATEST||'0.1.1',versions:['0.1.0','0.1.1',...(process.env.MOCK_LATEST?[process.env.MOCK_LATEST]:[])]}));
+else if(args[0]==='view'){
+ const metadata={version:process.env.MOCK_LATEST||'0.1.1',versions:['0.1.0','0.1.1',...(process.env.MOCK_LATEST?[process.env.MOCK_LATEST]:[])]};
+ const count=process.env.MOCK_REGISTRY_ARRAY;
+ console.log(JSON.stringify(count===undefined?metadata:Array.from({length:Number(count)},()=>metadata)));
+}
 else if(args[0]==='pack'){
  if(process.env.MOCK_PACK_FAIL)process.exit(7);
  const dir=args[args.indexOf('--pack-destination')+1];
@@ -93,3 +97,24 @@ test('unauthenticated release stops before dependency installation or version ch
   assert.equal(await f.version(),'0.1.1');assert.equal(f.git('status','--porcelain'),'');
   assert.ok(!(await f.history()).some(c=>c.args[0]==='ci'||c.args[0]==='version'||c.args[0]==='publish'));
 }));
+
+
+test('single-result npm registry arrays preserve successful releases and collision checks',async()=>{
+  await fixture(async f=>{
+    const result=f.exec([],{MOCK_REGISTRY_ARRAY:'1'});assert.equal(result.status,0,result.stderr);
+    assert.equal(await f.version(),'0.1.2');
+    assert.ok((await f.history()).some(c=>c.args[0]==='publish'));
+  });
+  await fixture(async f=>{
+    const result=f.exec([],{MOCK_REGISTRY_ARRAY:'1',MOCK_LATEST:'0.1.2'});assert.notEqual(result.status,0);
+    assert.equal(await f.version(),'0.1.1');
+    assert.ok(!(await f.history()).some(c=>c.args[0]==='pack'||c.args[0]==='publish'));
+  });
+});
+test('empty or ambiguous npm registry arrays stop before packaging and restore versions',async()=>{
+  for(const count of ['0','2'])await fixture(async f=>{
+    const result=f.exec([],{MOCK_REGISTRY_ARRAY:count});assert.notEqual(result.status,0);
+    assert.equal(await f.version(),'0.1.1');assert.equal(f.git('status','--porcelain'),'');
+    assert.ok(!(await f.history()).some(c=>c.args[0]==='pack'||c.args[0]==='publish'));
+  });
+});

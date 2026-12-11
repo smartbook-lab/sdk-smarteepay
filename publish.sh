@@ -88,7 +88,9 @@ if [[ "$dry_run" == 0 ]]; then
   node --input-type=commonjs - "$version" "$previous_version" "$current" "$release_tmp/registry.json" <<'NODE'
 const fs = require('node:fs');
 const [version, previous, retry, file] = process.argv.slice(2);
-const metadata = JSON.parse(fs.readFileSync(file, 'utf8'));
+const response = JSON.parse(fs.readFileSync(file, 'utf8'));
+// npm versions may wrap a single package result in an array. Reject ambiguous results.
+const metadata = Array.isArray(response) && response.length === 1 ? response[0] : response;
 const stable = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
 function compare(a,b) {
   if (!stable.test(a) || !stable.test(b)) throw Error('Only stable X.Y.Z releases are supported.');
