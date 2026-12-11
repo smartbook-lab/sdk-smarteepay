@@ -299,4 +299,4 @@ See the [production integration guide](https://github.com/smartbook-lab/sdk-smar
 
 ## Distribution and license
 
-The npm package contains readable, non-minified JavaScript and TypeScript declarations. The implementation is open source under the MIT license. Credentials must remain on your backend. Source and package are licensed under [MIT](LICENSE).
+The npm package contains readable, non-minified JavaScript, TypeScript declarations, this README, and the complete `docs/PRODUCTION.md` integration guide. After installation, the guide is available at `node_modules/@smartbook/smarteepay/docs/PRODUCTION.md`, including when working offline. The implementation is open source under the MIT license. Credentials must remain on your backend. Source and package are licensed under [MIT](LICENSE).

@@ -9,12 +9,12 @@ const manifest = JSON.parse(execFileSync(process.execPath,[process.env.npm_execp
 const pack = Array.isArray(manifest) ? manifest[0] : Object.values(manifest)[0];
 assert.ok(Array.isArray(pack?.files), 'Invalid npm package manifest');
 const files = pack.files.map(file => file.path);
-for (const required of ['README.md','LICENSE','package.json','dist/index.js','dist/index.d.ts']) {
+for (const required of ['README.md','LICENSE','package.json','docs/PRODUCTION.md','dist/index.js','dist/index.d.ts']) {
   assert.ok(files.includes(required), 'Missing package file: '+required);
 }
 assert.ok(!files.some(path => /README_INTERNAL\.md$/i.test(path)), 'Internal maintainer documentation must not ship');
 for (const path of files) {
-  assert.ok(['README.md','LICENSE','package.json'].includes(path) || /^dist\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.(?:js|d\.ts)$/.test(path), 'Unexpected package file: '+path);
+  assert.ok(['README.md','LICENSE','package.json','docs/PRODUCTION.md'].includes(path) || /^dist\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.(?:js|d\.ts)$/.test(path), 'Unexpected package file: '+path);
   const text = await readFile(new URL('../'+path,import.meta.url),'utf8');
   assert.ok(!/(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{30,}|npm_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----)/.test(text), 'Possible credential in package file: '+path);
   assert.ok(!/\/Users\/|sbnet\.link/.test(text), 'Private path or internal host in package file: '+path);
@@ -24,7 +24,7 @@ for (const path of files) {
   }
 }
 const config = JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'));
-assert.deepEqual(config.files, ['dist','README.md','LICENSE'], 'Keep the publication allowlist explicit');
+assert.deepEqual(config.files, ['dist','README.md','LICENSE','docs/PRODUCTION.md'], 'Keep the publication allowlist explicit');
 assert.equal(Object.keys(config.dependencies || {}).length, 0, 'Build tools must not become runtime dependencies');
 for (const hook of ['preinstall','install','postinstall']) assert.ok(!config.scripts?.[hook], 'Consumer install hooks must not ship');
 assert.equal(config.publishConfig.registry, 'https://registry.npmjs.org/');
@@ -33,4 +33,4 @@ if (config.exports['./server']) {
   assert.ok(files.includes('dist/server.d.ts') && files.includes('dist/server.js'));
   await build({entryPoints:[fileURLToPath(new URL('../dist/index.js',import.meta.url))],bundle:true,platform:'browser',format:'esm',write:false,logLevel:'silent'});
 }
-console.log('Package verified: readable JavaScript and declarations; README.md only; no internal docs, maps, build tools, detected credentials or private hosts.');
+console.log('Package verified: readable JavaScript and declarations; README.md and production integration guide; no internal docs, maps, build tools, detected credentials or private hosts.');

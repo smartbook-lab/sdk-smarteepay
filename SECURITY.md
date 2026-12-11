@@ -8,4 +8,4 @@ This SDK has automated tests; it has not undergone an independent security audit
 
 ## Readable open-source distribution
 
-The npm package ships readable, non-minified JavaScript, declarations, README.md and the MIT license. Internal maintainer files, public guide copies, source maps, tests, release scripts and credentials are excluded. Source visibility does not authorize wallet actions or bypass backend authentication, consent, sandbox/live isolation or payment approval. Keep every app secret on a trusted backend.
+The npm package ships readable, non-minified JavaScript, declarations, README.md, docs/PRODUCTION.md and the MIT license. Internal maintainer files, source maps, tests, release scripts and credentials are excluded. Source visibility does not authorize wallet actions or bypass backend authentication, consent, sandbox/live isolation or payment approval. Keep every app secret on a trusted backend.

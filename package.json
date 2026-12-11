@@ -10,7 +10,8 @@
   "files": [
     "dist",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "docs/PRODUCTION.md"
   ],
   "exports": {
     ".": {
