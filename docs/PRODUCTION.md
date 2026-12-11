@@ -68,7 +68,7 @@ flowchart LR
   A1 --> A2
 ```
 
-Sign in with Smartbook is free. Avatar is always shared; the user decides whether to share requested name, email and verified status. A developer account is required to create projects/apps and access the full console documentation and API playground.
+Sign in with Smartbook is free. Name, email and avatar are shared when the user approves sign-in. Verified status is optional when requested. A developer account is required to create projects/apps and access the full console documentation and API playground.
 
 SmarteePay fees are subject to change under the applicable commercial terms. The current model deducts the applied fee from the recipient amount. Use each authenticated payment response's amount, fee_bps, fee_minor and recipient_minor to reconcile the gross payer amount, applied fee and net settlement. Do not hardcode a percentage or apply a new advertised rate to historical payments.
 
@@ -109,7 +109,7 @@ sequenceDiagram
   participant A3 as User
   A0->>A1: Begin sign-in
   A1->>A2: Redirect with state + PKCE
-  A2->>A3: Choose optional shared fields
+  A2->>A3: Review required profile sharing
   A3->>A2: Approve in Smartbook
   A2->>A1: Return one-use code
   A1->>A2: Exchange code and read userinfo
@@ -118,11 +118,11 @@ sequenceDiagram
 
 Your backend generates a random state and PKCE verifier using @smartbook/auth. Store them in a short-lived server session and redirect to the returned portal URL. The end user enters their Smartbook email and approves an app-specific request in Smartbook. They are signing into your application; this flow does not register them as a developer.
 
-The user reviews the app, mode and return URL in Smartbook. Avatar is always included. Name, email and verified status are optional sharing choices, limited to fields requested by the app. Unselected fields are omitted from userinfo; never assume they are present. The consent is bound to that authorization grant.
+The user reviews the app, mode and return URL in Smartbook. Name, email and avatar are required sharing fields. Approval includes those fields; the user may reject sign-in instead. Verified status remains an optional sharing choice when requested by the app. The consent is bound to that authorization grant.
 
 Code exchange uses JSON POST /v1/token. It is deliberately not automatically retried after an uncertain network result because the code may already be consumed. Restart sign-in if the exchange result is lost. Access tokens are opaque, expire in one hour, and are bound to app ID, mode and credential version.
 
-GET /v1/userinfo returns sub, avatar, avatar_version and mode. It includes name, email and verified only when the corresponding requested field was selected by the user. The avatar URL can return the normal media-not-found response if the user has no picture; display your fallback avatar. This is an authorization-code API; OIDC discovery, ID tokens, JWKS, refresh tokens and revocation endpoints are not advertised.
+GET /v1/userinfo returns sub, name, email, avatar, avatar_version and mode. It includes verified only when requested by the app and selected by the user. The avatar URL can return the normal media-not-found response if the user has no picture; display your fallback avatar. This is an authorization-code API; OIDC discovery, ID tokens, JWKS, refresh tokens and revocation endpoints are not advertised.
 
 ```js
 import { SmartbookAuth, createAuthorizationRequest } from '@smartbook/auth/server';

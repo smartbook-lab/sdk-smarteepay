@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.2 — 2026-12-11
 
 - Validate the applied payment fee rate returned by the API instead of requiring a fixed rate. Reject invalid rates and inconsistent fee/net amounts.
 - Expand production integration documentation and describe transaction fees as subject to change.

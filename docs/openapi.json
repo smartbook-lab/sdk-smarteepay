@@ -3,7 +3,7 @@
   "info": {
     "title": "Smartbook Developer API",
     "version": "0.1.0",
-    "description": "Smartbook developer integration contract. Sign-in is free; avatar is always shared and name/email/verified are user-selected requested claims. SmarteePay fees are subject to change; use each payment response's fee_bps, fee_minor and recipient_minor. Applied fees are deducted from the recipient and rounded half up to minor units. Sandbox/live is an immutable app mode. Console endpoints require developer login and origin-bound cookies. SDK API calls use server credentials. JSON authorization-code exchange with S256 PKCE is supported; OIDC discovery/ID tokens are not advertised."
+    "description": "Smartbook developer integration contract. Sign-in is free; name, email and avatar are required approved sign-in claims; requested verified status is optional. SmarteePay fees are subject to change; use each payment response's fee_bps, fee_minor and recipient_minor. Applied fees are deducted from the recipient and rounded half up to minor units. Sandbox/live is an immutable app mode. Console endpoints require developer login and origin-bound cookies. SDK API calls use server credentials. JSON authorization-code exchange with S256 PKCE is supported; OIDC discovery/ID tokens are not advertised."
   },
   "servers": [
     {
@@ -521,7 +521,9 @@
                     "sub",
                     "mode",
                     "avatar",
-                    "avatar_version"
+                    "avatar_version",
+                    "name",
+                    "email"
                   ]
                 }
               }
