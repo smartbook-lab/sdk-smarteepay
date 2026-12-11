@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+sdk_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+cd "$sdk_root"
+registry='https://registry.npmjs.org/'
+release='patch'
+release_selected=0
+current=0
+dry_run=0
+usage() {
+  cat <<'HELP'
+Usage: ./publish.sh [patch|minor|major|X.Y.Z] [--dry-run]
+       ./publish.sh --current
+
+Default: create a patch release, verify the minified package, commit/tag the
+version locally, and publish it publicly to npm. GitHub is not pushed.
+--dry-run verifies the current version without changing versions, Git or npm.
+--current retries an unpublished prepared version without incrementing it.
+Authenticate with npm login --auth-type=web; npm's normal 2FA remains required.
+HELP
+}
+fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
+for arg in "$@"; do
+  case "$arg" in
+    --help|-h) usage; exit 0 ;;
+    --dry-run) dry_run=1 ;;
+    --current) current=1 ;;
+    patch|minor|major) [[ "$release_selected" == 0 ]] || fail 'Choose one version increment.'; release="$arg"; release_selected=1 ;;
+    *)
+      [[ "$arg" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || fail "Unsupported argument: $arg"
+      [[ "$release_selected" == 0 ]] || fail 'Choose one version increment.'
+      release="$arg"; release_selected=1 ;;
+  esac
+done
+[[ "$current" == 0 || "$release_selected" == 0 ]] || fail '--current cannot be combined with a version increment.'
+[[ "$dry_run" == 0 || "$release_selected" == 0 ]] || fail '--dry-run checks the current version; omit the version argument.'
+for executable in node npm git; do command -v "$executable" >/dev/null || fail "$executable is required."; done
+node -e 'if (Number(process.versions.node.split(".")[0]) < 22) process.exit(1)' || fail 'Node.js 22+ is required.'
+package_name="$(node -p 'JSON.parse(require("fs").readFileSync("package.json", "utf8")).name')"
+case "$package_name" in @smartbook/auth|@smartbook/smarteepay) ;; *) fail 'Run this script from a Smartbook SDK checkout.' ;; esac
+[[ -f package-lock.json ]] || fail 'A committed package-lock.json is required; run npm install first.'
+
+if [[ "$dry_run" == 0 ]]; then
+  git_root="$(git rev-parse --show-toplevel)"
+  [[ "$(cd "$git_root" && pwd -P)" == "$sdk_root" ]] || fail 'The SDK must be its own Git checkout.'
+  [[ -z "$(git status --porcelain)" ]] || fail 'Commit or remove working-tree changes before publishing. --dry-run allows local edits.'
+  git var GIT_AUTHOR_IDENT >/dev/null || fail 'Configure your Git author name and email.'
+  npm whoami --registry="$registry" >/dev/null || fail 'Sign in first: npm login --auth-type=web --registry=https://registry.npmjs.org/'
+fi
+
+release_tmp="$(mktemp -d "${TMPDIR:-/tmp}/smartbook-sdk-publish.XXXXXX")"
+version_changed=0
+release_committed=0
+release_staged=0
+publish_started=0
+cleanup() {
+  status=$?
+  trap - EXIT
+  if [[ "$version_changed" == 1 && "$release_committed" == 0 ]]; then
+    cp "$release_tmp/package.json" package.json
+    cp "$release_tmp/package-lock.json" package-lock.json
+    if [[ "$release_staged" == 1 ]]; then git restore --staged -- package.json package-lock.json; fi
+  fi
+  if [[ "$status" != 0 && "$publish_started" == 1 ]]; then
+    printf '\nPublish was not confirmed. Check npm before retrying. If the version is absent, fix authentication and use ./publish.sh --current. Never retry an accepted, processing version.\n' >&2
+  fi
+  rm -rf -- "$release_tmp"
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+cp package.json "$release_tmp/package.json"
+cp package-lock.json "$release_tmp/package-lock.json"
+previous_version="$(node -p 'JSON.parse(require("fs").readFileSync("package.json", "utf8")).version')"
+
+# Install build tools from the lockfile; dependencies do not run install hooks.
+npm ci --include=dev --include=optional --ignore-scripts --workspaces=false --registry="$registry"
+if [[ "$dry_run" == 0 && "$current" == 0 ]]; then
+  version_changed=1
+  npm version "$release" --no-git-tag-version --ignore-scripts --workspaces=false
+fi
+version="$(node -p 'JSON.parse(require("fs").readFileSync("package.json", "utf8")).version')"
+if [[ "$dry_run" == 0 ]]; then
+  npm view "$package_name" version versions --json --registry="$registry" > "$release_tmp/registry.json"
+  node --input-type=commonjs - "$version" "$previous_version" "$current" "$release_tmp/registry.json" <<'NODE'
+const fs = require('node:fs');
+const [version, previous, retry, file] = process.argv.slice(2);
+const metadata = JSON.parse(fs.readFileSync(file, 'utf8'));
+const stable = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
+function compare(a,b) {
+  if (!stable.test(a) || !stable.test(b)) throw Error('Only stable X.Y.Z releases are supported.');
+  const left=a.split('.').map(Number), right=b.split('.').map(Number);
+  if (![...left,...right].every(Number.isSafeInteger)) throw Error('Invalid version number.');
+  for(let i=0;i<3;i++) if(left[i]!==right[i]) return left[i]>right[i]?1:-1;
+  return 0;
+}
+if (!metadata || typeof metadata.version!=='string' || !Array.isArray(metadata.versions)) throw Error('Unable to verify npm registry versions.');
+if (metadata.versions.includes(version)) throw Error(`${version} is already published; choose a new version.`);
+if (compare(version,metadata.version)<=0) throw Error('The release must be newer than npm latest.');
+if (retry!=='1' && compare(version,previous)<=0) throw Error('The release must be newer than the current checkout version.');
+NODE
+  if [[ "$current" == 0 ]]; then
+    [[ -z "$(git tag --list "v$version")" ]] || fail "Git tag v$version already exists."
+  else
+    git rev-parse -q --verify "refs/tags/v$version" >/dev/null || fail "Prepared release tag v$version is missing."
+    [[ "$(git rev-parse "v$version^{commit}")" == "$(git rev-parse HEAD)" ]] || fail 'Prepared release tag does not match HEAD.'
+  fi
+fi
+
+# prepack builds/minifies, tests source and dist, and rejects raw source/maps.
+npm pack --ignore-scripts=false --workspaces=false --pack-destination "$release_tmp"
+archive="$release_tmp/$(printf '%s' "${package_name#@}" | tr '/' '-')-$version.tgz"
+[[ -f "$archive" ]] || fail 'The verified npm tarball was not produced.'
+if [[ "$dry_run" == 1 ]]; then
+  printf '\nDry run passed for %s@%s. No version, Git or registry changes were made.\n' "$package_name" "$version"
+  exit 0
+fi
+if [[ "$current" == 0 ]]; then
+  git add -- package.json package-lock.json
+  release_staged=1
+  git commit -m "Release $package_name $version"
+  release_committed=1
+  git tag -a "v$version" -m "$package_name $version"
+fi
+publish_started=1
+npm publish "$archive" --ignore-scripts --access=public --tag=latest --registry="$registry"
+printf '\nnpm accepted %s@%s. Registry processing may take several minutes.\n' "$package_name" "$version"
+printf 'Verify: npm view %s@%s version\n' "$package_name" "$version"
+printf 'Push the reviewed release commit and tag when ready: git push origin HEAD && git push origin v%s\n' "$version"

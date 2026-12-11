@@ -1,0 +1,49 @@
+{
+  "name": "@smartbook/smarteepay",
+  "version": "0.1.1",
+  "description": "Server-only SmarteePay SDK with isolated sandbox/live payments",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "SECURITY.md",
+    "CHANGELOG.md",
+    "docs"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/*.test.mjs",
+    "prepack": "npm run build && npm test && npm run test:dist && node scripts/check-package.mjs",
+    "test:dist": "node scripts/test-dist.mjs",
+    "release": "bash publish.sh",
+    "release:check": "bash publish.sh --dry-run",
+    "test:publish": "node --test scripts/publish.test.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/smartbook-lab/sdk-smarteepay.git"
+  },
+  "homepage": "https://github.com/smartbook-lab/sdk-smarteepay#readme",
+  "bugs": {
+    "url": "https://github.com/smartbook-lab/sdk-smarteepay/issues"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}
