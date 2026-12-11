@@ -2,7 +2,7 @@
 
 Integrate **Pay with SmarteePay** through server-side payment requests, SmartARC checkout, authenticated status reconciliation, and permissioned receiving-wallet reports.
 
-[Developer Console](https://developers-console.smartbook.social) · [Integration guide](docs/PRODUCTION.md) · [API contract](docs/openapi.json) · [Security](SECURITY.md) · [Source](https://github.com/smartbook-lab/sdk-smarteepay/tree/develop)
+[Developer Console](https://developers-console.smartbook.social) · [Integration guide](https://github.com/smartbook-lab/sdk-smarteepay/blob/develop/docs/PRODUCTION.md) · [API contract](https://github.com/smartbook-lab/sdk-smarteepay/blob/develop/docs/openapi.json) · [Security](https://github.com/smartbook-lab/sdk-smarteepay/blob/develop/SECURITY.md) · [Source](https://github.com/smartbook-lab/sdk-smarteepay/tree/develop)
 
 ## Requirements and installation
 
@@ -278,7 +278,7 @@ Timeouts apply per attempt, not to the entire order lifecycle. Retry waits are c
 
 The transport enforces HTTPS, rejects redirects, omits browser credentials, and bounds API responses to 256 KiB. It validates mode, payment fields, amounts, and fee arithmetic. Server secrets are held in private fields, and SDK errors omit raw request bodies and underlying network details. Browser detection is a guardrail; keep credentials out of every client bundle regardless of runtime detection.
 
-Before production, use trusted API origins, rotate exposed credentials, restrict access to reports, test backup/reconciliation procedures, monitor sanitized request IDs, and configure durable exactly-once order recording with retry-safe fulfillment. Read [SECURITY.md](SECURITY.md) for disclosure and release boundaries. These controls and automated tests do not constitute an independent security audit.
+Before production, use trusted API origins, rotate exposed credentials, restrict access to reports, test backup/reconciliation procedures, monitor sanitized request IDs, and configure durable exactly-once order recording with retry-safe fulfillment. Read [SECURITY.md](https://github.com/smartbook-lab/sdk-smarteepay/blob/develop/SECURITY.md) for disclosure and release boundaries. These controls and automated tests do not constitute an independent security audit.
 
 ## Samples and further documentation
 
@@ -295,8 +295,8 @@ Each repository includes a clone-to-run `docs/SETUP.md` and a `.env` configurati
 | iOS native | [ios-native-sample](https://github.com/smartbook-lab/ios-native-sample/tree/develop) |
 | Android native | [android-native-sample](https://github.com/smartbook-lab/android-native-sample/tree/develop) |
 
-See the [production integration guide](docs/PRODUCTION.md), [API contract](docs/openapi.json), and separate [`@smartbook/auth`](https://github.com/smartbook-lab/sdk-auth/tree/develop) package.
+See the [production integration guide](https://github.com/smartbook-lab/sdk-smarteepay/blob/develop/docs/PRODUCTION.md), [API contract](https://github.com/smartbook-lab/sdk-smarteepay/blob/develop/docs/openapi.json), and separate [`@smartbook/auth`](https://github.com/smartbook-lab/sdk-auth/tree/develop) package.
 
 ## Distribution and license
 
-The npm package contains bundled, minified JavaScript and TypeScript declarations. Minification reduces size; credentials must remain on your backend. Source and package are licensed under [MIT](LICENSE).
+The npm package contains readable, non-minified JavaScript and TypeScript declarations. The implementation is open source under the MIT license. Credentials must remain on your backend. Source and package are licensed under [MIT](LICENSE).

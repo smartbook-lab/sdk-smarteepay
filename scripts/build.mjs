@@ -16,7 +16,7 @@ await build({
   platform:'neutral',
   external:['node:*'],
   target:'es2022',
-  minify:true,
+  minify:false,
   keepNames:true,
   sourcemap:false,
   legalComments:'none',

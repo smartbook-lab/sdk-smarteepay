@@ -6,6 +6,6 @@ Until a private disclosure channel is configured by the repository owner, use Gi
 
 This SDK has automated tests; it has not undergone an independent security audit. Framework examples are integration references, not a substitute for your application's authentication, order authorization or operational controls.
 
-## Minified distribution
+## Readable open-source distribution
 
-Published JavaScript is bundled and minified. Source maps and raw `src/` files are excluded from the npm package; TypeScript declarations and public API names are preserved. Source remains readable in this repository for review. Minification reduces package size and casual readability; it does not encrypt the SDK or protect app secrets. Keep secrets on your backend.
+The npm package ships readable, non-minified JavaScript, declarations, README.md and the MIT license. Internal maintainer files, public guide copies, source maps, tests, release scripts and credentials are excluded. Source visibility does not authorize wallet actions or bypass backend authentication, consent, sandbox/live isolation or payment approval. Keep every app secret on a trusted backend.

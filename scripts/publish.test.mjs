@@ -30,6 +30,7 @@ else if(args[0]==='version'){
  const lock=JSON.parse(fs.readFileSync('package-lock.json','utf8'));lock.version=pkg.version;lock.packages[''].version=pkg.version;fs.writeFileSync('package-lock.json',JSON.stringify(lock));
 }
 else if(args[0]==='view'){
+ if(process.env.MOCK_REGISTRY_ERROR){console.log(JSON.stringify({error:{code:process.env.MOCK_REGISTRY_ERROR}}));process.exit(1);}
  const metadata={version:process.env.MOCK_LATEST||'0.1.1',versions:['0.1.0','0.1.1',...(process.env.MOCK_LATEST?[process.env.MOCK_LATEST]:[])]};
  const count=process.env.MOCK_REGISTRY_ARRAY;
  console.log(JSON.stringify(count===undefined?metadata:Array.from({length:Number(count)},()=>metadata)));
@@ -118,3 +119,36 @@ test('empty or ambiguous npm registry arrays stop before packaging and restore v
     assert.ok(!(await f.history()).some(c=>c.args[0]==='pack'||c.args[0]==='publish'));
   });
 });
+
+
+test('initial release publishes the configured version without an increment',async()=>fixture(async f=>{
+  const result=f.exec(['--initial'],{MOCK_REGISTRY_ERROR:'E404'});assert.equal(result.status,0,result.stderr);
+  assert.equal(await f.version(),'0.1.1');assert.equal(f.git('tag','--list'),'v0.1.1');
+  assert.ok(!(await f.history()).some(c=>c.args[0]==='version'));
+  assert.ok((await f.history()).some(c=>c.args[0]==='publish'));
+}));
+test('initial mode rejects existing packages; missing packages require explicit initial mode',async()=>{
+  await fixture(async f=>{
+    const result=f.exec(['--initial']);assert.notEqual(result.status,0);
+    assert.equal(f.git('status','--porcelain'),'');
+    assert.ok(!(await f.history()).some(c=>c.args[0]==='publish'||c.args[0]==='pack'));
+  });
+  await fixture(async f=>{
+    const result=f.exec([],{MOCK_REGISTRY_ERROR:'E404'});assert.notEqual(result.status,0);
+    assert.equal(await f.version(),'0.1.1');assert.equal(f.git('status','--porcelain'),'');
+    assert.ok(!(await f.history()).some(c=>c.args[0]==='publish'));
+  });
+});
+test('registry authentication and server failures never permit an initial publication',async()=>{
+  for(const code of ['E401','E403','E500'])await fixture(async f=>{
+    const result=f.exec(['--initial'],{MOCK_REGISTRY_ERROR:code});assert.notEqual(result.status,0);
+    assert.equal(f.git('status','--porcelain'),'');assert.equal(f.git('tag','--list'),'');
+    assert.ok(!(await f.history()).some(c=>c.args[0]==='pack'||c.args[0]==='publish'));
+  });
+});
+test('failed initial publication can retry the prepared release without a bump',async()=>fixture(async f=>{
+  const first=f.exec(['--initial'],{MOCK_REGISTRY_ERROR:'E404',MOCK_PUBLISH_FAIL:'1'});assert.notEqual(first.status,0);
+  assert.equal(f.git('tag','--list'),'v0.1.1');
+  const second=f.exec(['--current'],{MOCK_REGISTRY_ERROR:'E404'});assert.equal(second.status,0,second.stderr);
+  assert.equal(await f.version(),'0.1.1');assert.equal(f.git('rev-list','--count','HEAD'),'2');
+}));
